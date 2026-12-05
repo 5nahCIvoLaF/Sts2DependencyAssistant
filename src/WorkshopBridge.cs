@@ -148,11 +148,14 @@ internal static class WorkshopBridge
             ["StS2Aris"] = 3768482939UL,
             ["Sts2ModTranslator"] = 3752522987UL,
             ["TashkentSpire2"] = 3747818292UL,
-            ["Unicorn"] = 3790319306UL,
-            ["lihuowang2"] = 3762423517UL
+            ["Unicorn"] = 3790319306UL
 
-            // 说明：SiChar 经搜索核对未找到匹配项（首条结果实为 The Miner），
-            // 暂不加入，界面会给出手动搜索链接。
+            // 说明：以下项目经核对后**未加入**映射，避免订阅错误 mod：
+            // - SiChar（明日方舟终末地 Si）：NSFW 内容，工坊搜索不返回，ID 未知
+            // - lihuowang2（道诡异仙李火旺 2）：曾被误映射到 3762423517，
+            //   实际那是 "The Runesmith 2 - Main Branch Version"，完全不相干。
+            //   工坊搜索 "lihuowang" 可得 3807362354，但无法确认其 manifest id
+            //   就是 lihuowang2（需订阅后读本地清单），因此不硬编码，交给手动订阅。
         };
 
     public static bool TryGetFileId(string manifestId, out ulong fileId)

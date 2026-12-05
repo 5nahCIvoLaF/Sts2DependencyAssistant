@@ -140,6 +140,22 @@ public sealed class DependencyDialog
         panel.OffsetBottom = 260;
         panel.CustomMinimumSize = new Vector2(760, 460);
         panel.MouseFilter = Control.MouseFilterEnum.Stop;
+
+        // 实心背景：默认 PanelContainer 主题是半透明的，
+        // 会让游戏内 UI 文字透上来与窗口文字重叠。这里显式给不透明底色。
+        var panelStyle = new StyleBoxFlat
+        {
+            BgColor = new Color(0.09f, 0.10f, 0.12f, 1f),
+            BorderColor = new Color(0.28f, 0.30f, 0.34f, 1f),
+            ContentMarginLeft = 0,
+            ContentMarginRight = 0,
+            ContentMarginTop = 0,
+            ContentMarginBottom = 0
+        };
+        panelStyle.SetBorderWidthAll(1);
+        panelStyle.SetCornerRadiusAll(8);
+        panel.AddThemeStyleboxOverride("panel", panelStyle);
+
         _dialog.AddChild(panel);
 
         var margin = new MarginContainer();
@@ -235,6 +251,15 @@ public sealed class DependencyDialog
         var actionable = missing + versionLow;
         var needRestart = _issues.Count(i => i.Status == DependencyStatus.NeedsRestart);
 
+        // 需要下载的项里，真正能自动下载的只有已映射到工坊 ID 的
+        var downloadable = _issues
+            .Where(i => i.Status is DependencyStatus.Missing or DependencyStatus.VersionTooLow)
+            .Where(i => i.WorkshopId != 0)
+            .Select(i => i.WorkshopId)
+            .Distinct()
+            .Count();
+        var manualOnly = actionable - downloadable;
+
         if (_issues.Count == 0)
         {
             _summary.Text = "所有已启用 mod 的前置依赖均已满足。";
@@ -252,15 +277,22 @@ public sealed class DependencyDialog
             if (unknown > 0) parts.Add($"{unknown} 项状态未知");
 
             _summary.Text = $"共 {_issues.Count} 项问题：{string.Join("，", parts)}。";
-            if (actionable > 0)
+            if (downloadable > 0)
             {
-                _summary.Text += $"\n其中 {actionable} 项可通过下方「订阅并下载」直接处理。";
+                _summary.Text += $"\n可自动下载 {downloadable} 项";
+                _summary.Text += manualOnly > 0
+                    ? $"；另有 {manualOnly} 项无工坊 ID 映射，需手动订阅。"
+                    : "，点下方按钮开始。";
+            }
+            else if (manualOnly > 0)
+            {
+                _summary.Text += $"\n{manualOnly} 项没有工坊 ID 映射，请用各行的搜索链接手动订阅。";
             }
             _summary.AddThemeColorOverride("font_color",
                 missing > 0 ? UiFont.ColorMissing : UiFont.ColorWarning);
         }
 
-        _subscribeAllButton.Disabled = actionable == 0 || !WorkshopBridge.IsAvailable;
+        _subscribeAllButton.Disabled = downloadable == 0 || !WorkshopBridge.IsAvailable;
 
         if (needRestart > 0 && _issues.Count > 0)
         {

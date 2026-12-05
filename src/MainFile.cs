@@ -5,7 +5,6 @@ using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 using MegaCrit.Sts2.Core.Nodes.Screens.MainMenu;
 using MegaCrit.Sts2.Core.Nodes.Screens.ScreenContext;
 using System.Linq;
-
 namespace Sts2DependencyAssistant;
 
 [ModInitializer(nameof(Initialize))]
@@ -18,12 +17,42 @@ public partial class MainFile : Node
         PluginLog.Info("初始化开始");
 
         var harmony = new Harmony(ModId);
-        harmony.PatchAll();
+        ApplyEachPatchIndividually(harmony);
 
         // 启动自动检测不在初始化阶段调度：此时主菜单尚未出现、
         // mod 加载状态未稳定，容易误判。改由主菜单 _Ready 补丁触发。
 
         PluginLog.Info("初始化完成");
+    }
+
+    /// <summary>
+    /// 逐个应用 Harmony 补丁，单个失败只记日志。
+    /// PatchAll 在任一目标方法缺失时会抛异常，导致整个 mod 初始化中断；
+    /// 游戏小版本更新改名就会触发这种连锁失败。
+    /// </summary>
+    private static void ApplyEachPatchIndividually(Harmony harmony)
+    {
+        var patchTypes = typeof(MainFile).Assembly.GetTypes()
+            .Where(t => t.GetCustomAttributes(typeof(HarmonyPatch), inherit: false).Length > 0)
+            .ToList();
+
+        var ok = 0;
+        var failed = 0;
+        foreach (var type in patchTypes)
+        {
+            try
+            {
+                harmony.CreateClassProcessor(type).Patch();
+                ok++;
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                PluginLog.Warn($"补丁 {type.Name} 应用失败（可能游戏版本变更）：{ex.GetBaseException().Message}");
+            }
+        }
+
+        PluginLog.Info($"Harmony 补丁应用结果：成功 {ok}，失败 {failed}");
     }
 }
 

@@ -97,6 +97,9 @@ public sealed class DependencyDialog
             dialog._dialog.QueueFree();
             _current = null;
         }
+
+        // 窗口关闭即恢复游戏的运行时 mod 检测
+        WorkshopInstallSuppressPatch.Suppress = false;
     }
 
     private DependencyDialog()
@@ -390,6 +393,10 @@ public sealed class DependencyDialog
         _autoFixTriggered = true;
         _subscribeAllButton.Disabled = true;
 
+        // 抑制游戏「检测到新 mod」回调：批量订阅十几项时会连续弹窗打断操作，
+        // 且运行中加载 mod 本就应留到重启。窗口关闭时恢复。
+        WorkshopInstallSuppressPatch.Suppress = true;
+
         // 需要下载的候选：未安装或版本过低
         var candidates = _issues
             .Where(i => i.Status is DependencyStatus.Missing or DependencyStatus.VersionTooLow)
@@ -431,7 +438,8 @@ public sealed class DependencyDialog
             }
         }
 
-        _summary.Text += $"\n已提交 {okCount}/{targets.Count} 项订阅，下载完成后请重启游戏。";
+        _summary.Text += $"\n已静默提交 {okCount}/{targets.Count} 项订阅（已暂停游戏的实时新 mod 提示，避免逐个弹窗打断）。" +
+                         "\n请等待进度条完成，然后完全退出游戏再重新启动。";
         if (unmapped.Count > 0)
         {
             _summary.Text += $"\n另有 {unmapped.Count} 项未映射到工坊 ID，需手动搜索订阅：\n{string.Join("、", unmapped.Take(10))}";
@@ -503,6 +511,10 @@ public sealed class DependencyDialog
         {
             _progressLabel.Text = $"下载完成，请完全重启游戏以加载（{count} 项）";
             _progressBar.Value = 1f;
+
+            // 下载已结束，恢复游戏的实时 mod 检测
+            WorkshopInstallSuppressPatch.Suppress = false;
+            _downloadNames.Clear();
         }
         else if (activeName is not null)
         {

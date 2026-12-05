@@ -145,14 +145,20 @@ public static class DependencyScanner
             if (!byId.TryGetValue(dep.id, out var target))
             {
                 var fileId = WorkshopBridge.TryGetFileId(dep.id, out var mappedId) ? mappedId : 0;
+
+                // 磁盘上已有目录、但不在本次启动的 mod 列表里 ——
+                // 说明是刚下载完还没重启加载，不是"没装"。
+                var onDisk = WorkshopBridge.IsInstalledLocally(dep.id);
                 issues.Add(new DependencyIssue(
                     dep.id,
                     dep.id,
                     dep.minVersion,
-                    DependencyStatus.Missing,
-                    $"被 {owner.manifest?.name ?? owner.manifest?.id ?? "未知 mod"} 需要，但未安装",
+                    onDisk ? DependencyStatus.NeedsRestart : DependencyStatus.Missing,
+                    onDisk
+                        ? $"被 {owner.manifest?.name ?? owner.manifest?.id ?? "未知 mod"} 需要，已下载但需重启加载"
+                        : $"被 {owner.manifest?.name ?? owner.manifest?.id ?? "未知 mod"} 需要，但未安装",
                     fileId,
-                    "创意工坊未订阅或未安装"));
+                    onDisk ? "已下载，重启游戏后生效" : "创意工坊未订阅或未安装"));
                 continue;
             }
 
@@ -261,12 +267,15 @@ public static class DependencyScanner
             }
 
             var fileId = WorkshopBridge.TryGetFileId(requiredId, out var mapped) ? mapped : 0;
+            var onDiskHidden = WorkshopBridge.IsInstalledLocally(requiredId);
             issues.Add(new DependencyIssue(
                 requiredId,
                 requiredId,
                 null,
-                DependencyStatus.Missing,
-                $"被 {owner.manifest?.name ?? ownerId} 列为创意工坊必需物品，但未安装",
+                onDiskHidden ? DependencyStatus.NeedsRestart : DependencyStatus.Missing,
+                onDiskHidden
+                    ? $"被 {owner.manifest?.name ?? ownerId} 列为创意工坊必需物品，已下载但需重启加载"
+                    : $"被 {owner.manifest?.name ?? ownerId} 列为创意工坊必需物品，但未安装",
                 fileId,
                 "工坊必需物品（未写进游戏 manifest）"));
         }

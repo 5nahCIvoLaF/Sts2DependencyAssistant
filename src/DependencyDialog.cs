@@ -217,7 +217,11 @@ public sealed class DependencyDialog
         buttons.AddThemeConstantOverride("separation", 12);
         root.AddChild(buttons);
 
-        _subscribeAllButton.Text = "订阅并下载缺失前置";
+        // 文案需短：按钮在 HBox 里宽度受限，过长的中文会被裁剪，
+        // 曾导致 "订阅并下载缺失前置" 被截成类似 "订阅并下载失败" 的视觉误解。
+        _subscribeAllButton.Text = "一键下载";
+        _subscribeAllButton.ClipText = false;
+        _subscribeAllButton.CustomMinimumSize = new Vector2(110, 0);
         _subscribeAllButton.Pressed += AutoSubscribeAll;
         buttons.AddChild(_subscribeAllButton);
 

@@ -163,9 +163,16 @@ internal static class WorkshopBridge
             //   就是 lihuowang2（需订阅后读本地清单），因此不硬编码。
         };
 
+    /// <summary>
+    /// 该 mod 的工坊目录是否已存在于本地磁盘。
+    /// 用于区分"真的没下载"与"下载了但游戏启动快照里没有"——
+    /// 后者应提示重启，而不是让用户以为没装上。
+    /// </summary>
+    public static bool IsInstalledLocally(string manifestId) =>
+        !string.IsNullOrWhiteSpace(manifestId) && TryScanWorkshopDirectory(manifestId, out _);
+
     public static bool TryGetFileId(string manifestId, out ulong fileId)
-    {
-        fileId = 0;
+    {        fileId = 0;
 
         // 常见前置的已知 ID 优先，避免依赖本地目录是否还在
         if (KnownWorkshopIds.TryGetValue(manifestId, out var knownId))

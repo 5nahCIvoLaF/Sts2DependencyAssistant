@@ -133,14 +133,16 @@ internal static class WorkshopBridge
             ["ModConfig"] = 3747557003UL,
 
             // ── 常见内容 mod（被皮肤/美化包引为前置）──
-            // ID 由工坊搜索页反查 + 页面标题/内容核对确认
+            // 注意：以下映射仅为工坊标题匹配，未能验证目标 mod 的 manifest id。
+            // 标题匹配存在误判先例：MaidenSuccubus 曾被匹配到 "Succubus Mod"，
+            // 而后者真实 id 为 SCBSMOD。因此订阅后若发现不符，请手动取消；
+            // 若已知正确 ID，覆盖此表即可。
             ["Amagichan"] = 3747858868UL,
             ["CiaoMin"] = 3841247964UL,
             ["DeepSeekWhale"] = 3844373727UL,
             ["JanusSpire2"] = 3807028911UL,
             ["Kokoro"] = 3748492598UL,
             ["Luluka"] = 3827078973UL,
-            ["MaidenSuccubus"] = 3747626678UL,
             ["Ovelle"] = 3808712265UL,
             ["Remilia"] = 3792844198UL,
             ["SaibaMomoi"] = 3747543392UL,
@@ -152,10 +154,13 @@ internal static class WorkshopBridge
 
             // 说明：以下项目经核对后**未加入**映射，避免订阅错误 mod：
             // - SiChar（明日方舟终末地 Si）：NSFW 内容，工坊搜索不返回，ID 未知
-            // - lihuowang2（道诡异仙李火旺 2）：曾被误映射到 3762423517，
+            // - MaidenSuccubus（HibikiAmane 角色）：曾误映射到 3747626678，
+            //   但该工坊项真实 id 为 SCBSMOD（Succubus Mod），故移除。
+            //   其英文版 MaidenSuccubusEN 依赖 MaidenSuccubus >= 0.1.0。
+            // - lihuowang2（道诡异仙李火旺 2）：曾误映射到 3762423517，
             //   实际那是 "The Runesmith 2 - Main Branch Version"，完全不相干。
             //   工坊搜索 "lihuowang" 可得 3807362354，但无法确认其 manifest id
-            //   就是 lihuowang2（需订阅后读本地清单），因此不硬编码，交给手动订阅。
+            //   就是 lihuowang2（需订阅后读本地清单），因此不硬编码。
         };
 
     public static bool TryGetFileId(string manifestId, out ulong fileId)

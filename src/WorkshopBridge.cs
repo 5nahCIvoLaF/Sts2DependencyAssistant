@@ -125,6 +125,9 @@ internal static class WorkshopBridge
             ["MultiplayerModSync"] = 3762348066UL,
             ["STS2-RitsuLib"] = 3747602295UL,
             ["RitsuLib"] = 3747602295UL,
+            ["SignatureLib"] = 3748986432UL,
+            ["MpLib"] = 3792205243UL,
+            ["JmcModLib"] = 3747526103UL,
             ["EnchantLib"] = 3827534573UL,
             ["ModConfig"] = 3747557003UL
         };
@@ -163,56 +166,21 @@ internal static class WorkshopBridge
         return TryScanWorkshopDirectory(manifestId, out fileId);
     }
 
-    private static readonly string[] CandidateManifestNames =
-    {
-        "mod_manifest.json",
-        "manifest.json",
-        "ShengZhuSts2Mod.json"
-    };
+    // 工坊 mod 的清单文件名千差万别（lifemastermod.json / AllCharacterSig.json / mod_manifest.json 等），
+    // 不能按固定文件名找。改为扫描项目录及其一级子目录下所有 json，读其 id 字段。
+    private static readonly Lazy<Dictionary<string, ulong>> WorkshopIdIndex =
+        new(BuildWorkshopIdIndex, LazyThreadSafetyMode.ExecutionAndPublication);
 
     private static bool TryScanWorkshopDirectory(string manifestId, out ulong fileId)
     {
         fileId = 0;
         try
         {
-            var workshopRoot = GetWorkshopRoot();
-            if (string.IsNullOrEmpty(workshopRoot) || !Directory.Exists(workshopRoot))
+            var index = WorkshopIdIndex.Value;
+            if (index.TryGetValue(manifestId, out var id) && id != 0)
             {
-                return false;
-            }
-
-            foreach (var dir in Directory.EnumerateDirectories(workshopRoot))
-            {
-                var name = Path.GetFileName(dir);
-                if (!ulong.TryParse(name, out var candidateId) || candidateId == 0)
-                {
-                    continue;
-                }
-
-                foreach (var manifestName in CandidateManifestNames)
-                {
-                    var manifestPath = Path.Combine(dir, manifestName);
-                    if (!File.Exists(manifestPath))
-                    {
-                        continue;
-                    }
-
-                    try
-                    {
-                        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(manifestPath));
-                        var root = doc.RootElement;
-                        if (root.TryGetProperty("id", out var idProp) &&
-                            string.Equals(idProp.GetString(), manifestId, StringComparison.OrdinalIgnoreCase))
-                        {
-                            fileId = candidateId;
-                            return true;
-                        }
-                    }
-                    catch
-                    {
-                        // 单个 manifest 解析失败不影响其他目录
-                    }
-                }
+                fileId = id;
+                return true;
             }
         }
         catch (Exception ex)
@@ -221,6 +189,100 @@ internal static class WorkshopBridge
         }
 
         return false;
+    }
+
+    private static Dictionary<string, ulong> BuildWorkshopIdIndex()
+    {
+        var index = new Dictionary<string, ulong>(StringComparer.OrdinalIgnoreCase);
+        var workshopRoot = GetWorkshopRoot();
+        if (string.IsNullOrEmpty(workshopRoot) || !Directory.Exists(workshopRoot))
+        {
+            PluginLog.Warn($"工坊目录不可用：{workshopRoot}");
+            return index;
+        }
+
+        foreach (var dir in Directory.EnumerateDirectories(workshopRoot))
+        {
+            if (!ulong.TryParse(Path.GetFileName(dir), out var candidateId) || candidateId == 0)
+            {
+                continue;
+            }
+
+            foreach (var manifestPath in EnumerateManifestCandidates(dir))
+            {
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(manifestPath));
+                    if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+                    if (!doc.RootElement.TryGetProperty("id", out var idProp))
+                    {
+                        continue;
+                    }
+
+                    var id = idProp.GetString();
+                    if (!string.IsNullOrWhiteSpace(id) && !index.ContainsKey(id))
+                    {
+                        index[id] = candidateId;
+                    }
+                }
+                catch
+                {
+                    // 单个 manifest 解析失败不影响其他文件
+                }
+            }
+        }
+
+        PluginLog.Info($"工坊 ID 索引构建完成：{index.Count} 项");
+        return index;
+    }
+
+    private static IEnumerable<string> EnumerateManifestCandidates(string workshopItemDir)
+    {
+        IEnumerable<string> top;
+        try
+        {
+            top = Directory.EnumerateFiles(workshopItemDir, "*.json", SearchOption.TopDirectoryOnly);
+        }
+        catch
+        {
+            yield break;
+        }
+
+        foreach (var file in top)
+        {
+            yield return file;
+        }
+
+        IEnumerable<string> subDirs;
+        try
+        {
+            subDirs = Directory.EnumerateDirectories(workshopItemDir);
+        }
+        catch
+        {
+            yield break;
+        }
+
+        foreach (var subDir in subDirs)
+        {
+            IEnumerable<string> inner;
+            try
+            {
+                inner = Directory.EnumerateFiles(subDir, "*.json", SearchOption.TopDirectoryOnly);
+            }
+            catch
+            {
+                continue;
+            }
+
+            foreach (var file in inner)
+            {
+                yield return file;
+            }
+        }
     }
 
     private static string GetWorkshopRoot()

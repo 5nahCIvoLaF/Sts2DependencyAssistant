@@ -227,16 +227,42 @@ public sealed class DependencyDialog
             }
         }
 
-        var actionable = _issues.Count(i => i.Status is DependencyStatus.Missing or DependencyStatus.VersionTooLow);
+        var missing = _issues.Count(i => i.Status == DependencyStatus.Missing);
+        var versionLow = _issues.Count(i => i.Status == DependencyStatus.VersionTooLow);
+        var loadFailed = _issues.Count(i => i.Status == DependencyStatus.LoadFailed);
+        var disabled = _issues.Count(i => i.Status is DependencyStatus.Disabled or DependencyStatus.Duplicate);
+        var unknown = _issues.Count(i => i.Status == DependencyStatus.Unknown);
+        var actionable = missing + versionLow;
         var needRestart = _issues.Count(i => i.Status == DependencyStatus.NeedsRestart);
-        _summary.Text = _issues.Count == 0
-            ? "所有已启用 mod 的前置依赖均已满足。"
-            : $"发现 {_issues.Count} 项前置问题，其中 {actionable} 项可通过创意工坊订阅/更新处理。";
-        _summary.AddThemeColorOverride("font_color",
-            _issues.Count == 0 ? UiFont.ColorOk : (actionable > 0 ? UiFont.ColorMissing : UiFont.ColorWarning));
+
+        if (_issues.Count == 0)
+        {
+            _summary.Text = "所有已启用 mod 的前置依赖均已满足。";
+            _summary.AddThemeColorOverride("font_color", UiFont.ColorOk);
+        }
+        else
+        {
+            // 分开统计：真正缺的（要下载）与级联失败（母依赖未加载导致）区分开
+            var parts = new List<string>();
+            if (missing > 0) parts.Add($"{missing} 项未安装");
+            if (versionLow > 0) parts.Add($"{versionLow} 项版本过低");
+            if (loadFailed > 0) parts.Add($"{loadFailed} 项已安装但加载失败");
+            if (disabled > 0) parts.Add($"{disabled} 项已禁用/重复");
+            if (needRestart > 0) parts.Add($"{needRestart} 项需重启");
+            if (unknown > 0) parts.Add($"{unknown} 项状态未知");
+
+            _summary.Text = $"共 {_issues.Count} 项问题：{string.Join("，", parts)}。";
+            if (actionable > 0)
+            {
+                _summary.Text += $"\n其中 {actionable} 项可通过下方「订阅并下载」直接处理。";
+            }
+            _summary.AddThemeColorOverride("font_color",
+                missing > 0 ? UiFont.ColorMissing : UiFont.ColorWarning);
+        }
+
         _subscribeAllButton.Disabled = actionable == 0 || !WorkshopBridge.IsAvailable;
 
-        if (needRestart > 0)
+        if (needRestart > 0 && _issues.Count > 0)
         {
             _summary.Text += $"\n{needRestart} 项已下载完成，请完全退出游戏后重新启动即可加载。";
         }
@@ -332,15 +358,29 @@ public sealed class DependencyDialog
         _autoFixTriggered = true;
         _subscribeAllButton.Disabled = true;
 
-        var targets = _issues
+        // 需要下载的候选：未安装或版本过低
+        var candidates = _issues
             .Where(i => i.Status is DependencyStatus.Missing or DependencyStatus.VersionTooLow)
+            .ToList();
+
+        // 其中有工坊 ID 的才能自动下载
+        var targets = candidates
             .Where(i => i.WorkshopId != 0)
             .DistinctBy(i => i.WorkshopId)
             .ToList();
 
+        // 没有工坊 ID 的：明确列出来，让用户知道哪些需要手动处理
+        var unmapped = candidates
+            .Where(i => i.WorkshopId == 0)
+            .Select(i => i.RequiredById)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
         if (targets.Count == 0)
         {
-            _summary.Text += "\n没有可自动订阅的工坊项目（缺失前置未映射到工坊 ID）。";
+            _summary.Text += unmapped.Count > 0
+                ? $"\n{unmapped.Count} 项需下载的前置未映射到工坊 ID，无法自动下载。请用每行的搜索链接手动订阅：\n{string.Join("、", unmapped.Take(10))}"
+                : "\n没有需要下载的缺失前置。";
             return;
         }
 
@@ -360,6 +400,10 @@ public sealed class DependencyDialog
         }
 
         _summary.Text += $"\n已提交 {okCount}/{targets.Count} 项订阅，下载完成后请重启游戏。";
+        if (unmapped.Count > 0)
+        {
+            _summary.Text += $"\n另有 {unmapped.Count} 项未映射到工坊 ID，需手动搜索订阅：\n{string.Join("、", unmapped.Take(10))}";
+        }
         if (okCount > 0)
         {
             _progressLabel.Visible = true;

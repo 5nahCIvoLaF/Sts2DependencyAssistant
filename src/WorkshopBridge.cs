@@ -133,18 +133,11 @@ internal static class WorkshopBridge
             ["ModConfig"] = 3747557003UL,
 
             // ── 常见内容 mod（被皮肤/美化包引为前置）──
-            // 注意：以下映射仅为工坊标题匹配，未能验证目标 mod 的 manifest id。
-            // 标题匹配存在误判先例：MaidenSuccubus 曾被匹配到 "Succubus Mod"，
-            // 而后者真实 id 为 SCBSMOD。因此订阅后若发现不符，请手动取消；
-            // 若已知正确 ID，覆盖此表即可。
+            // 以下 10 项已用**本地 manifest 的 id 字段**核对一致，可安全自动订阅。
             ["Amagichan"] = 3747858868UL,
             ["CiaoMin"] = 3841247964UL,
-            ["DeepSeekWhale"] = 3844373727UL,
             ["JanusSpire2"] = 3807028911UL,
-            ["Kokoro"] = 3748492598UL,
             ["Luluka"] = 3827078973UL,
-            ["Ovelle"] = 3808712265UL,
-            ["Remilia"] = 3792844198UL,
             ["SaibaMomoi"] = 3747543392UL,
             ["SmilingProfessor"] = 3840652043UL,
             ["StS2Aris"] = 3768482939UL,
@@ -152,15 +145,14 @@ internal static class WorkshopBridge
             ["TashkentSpire2"] = 3747818292UL,
             ["Unicorn"] = 3790319306UL
 
-            // 说明：以下项目经核对后**未加入**映射，避免订阅错误 mod：
-            // - SiChar（明日方舟终末地 Si）：NSFW 内容，工坊搜索不返回，ID 未知
-            // - MaidenSuccubus（HibikiAmane 角色）：曾误映射到 3747626678，
-            //   但该工坊项真实 id 为 SCBSMOD（Succubus Mod），故移除。
-            //   其英文版 MaidenSuccubusEN 依赖 MaidenSuccubus >= 0.1.0。
-            // - lihuowang2（道诡异仙李火旺 2）：曾误映射到 3762423517，
-            //   实际那是 "The Runesmith 2 - Main Branch Version"，完全不相干。
-            //   工坊搜索 "lihuowang" 可得 3807362354，但无法确认其 manifest id
-            //   就是 lihuowang2（需订阅后读本地清单），因此不硬编码。
+            // ── 已移除：标题匹配导致的错配（本地 manifest 实证）──
+            // DeepSeekWhale → 3844373727 实为 WhaleGirlWuppy（鲸鱼娘瓦皮替换）
+            // Kokoro        → 3748492598 实为 Roselia_Minato_Yukina（凑友希那）
+            // Ovelle        → 3808712265 实为 Ovelle_Translation_FR（法语翻译包）
+            // Remilia       → 3792844198 实为 RemiliaJapaneseFix（日文修复包）
+            // 这些本体多为 NSFW 或搜索不可见，需手动订阅。
+            //
+            // 另未映射：SiChar（终末地 Si）、lihuowang2（李火旺 2）、MaidenSuccubus。
         };
 
     /// <summary>

@@ -4,6 +4,7 @@ using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 using MegaCrit.Sts2.Core.Nodes.Screens.MainMenu;
 using MegaCrit.Sts2.Core.Nodes.Screens.ScreenContext;
+using System.Linq;
 
 namespace Sts2DependencyAssistant;
 
@@ -150,6 +151,7 @@ internal static class CheckRunner
         timer.Timeout += () =>
         {
             var result = DependencyScanner.Scan();
+            KickOffIdResolution(result);
             if (result.Issues.Count > 0)
             {
                 PluginLog.Info($"启动检测发现 {result.Issues.Count} 项前置问题，提示用户（不自动下载）");
@@ -167,9 +169,35 @@ internal static class CheckRunner
         timer.Start();
     }
 
+    /// <summary>
+    /// 对没有工坊 ID 映射的缺失项发起后台搜索解析，
+    /// 结果进入缓存后，用户重开窗口即可看到下载链接。
+    /// </summary>
+    private static void KickOffIdResolution(ScanResult result)
+    {
+        try
+        {
+            var unmapped = result.Issues
+                .Where(i => i.Status is DependencyStatus.Missing or DependencyStatus.VersionTooLow)
+                .Where(i => i.WorkshopId == 0)
+                .Select(i => i.RequiredById)
+                .ToList();
+
+            if (unmapped.Count > 0)
+            {
+                WorkshopBridge.StartBackgroundIdResolution(unmapped);
+            }
+        }
+        catch (Exception ex)
+        {
+            PluginLog.Warn($"启动后台 ID 解析失败：{ex.GetBaseException().Message}");
+        }
+    }
+
     public static void OpenWindow()
     {
         var result = DependencyScanner.Scan();
+        KickOffIdResolution(result);
         DependencyDialog.Show(result.Issues, autoFix: false);
     }
 }

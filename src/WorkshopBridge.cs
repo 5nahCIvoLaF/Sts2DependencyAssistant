@@ -118,6 +118,7 @@ internal static class WorkshopBridge
     private static readonly Dictionary<string, ulong> KnownWorkshopIds =
         new(StringComparer.OrdinalIgnoreCase)
         {
+            // ── 通用前置库 ──
             ["BaseLib"] = 3737335127UL,
             ["BaseLibCompatibilityHelper"] = 3737335127UL,
             ["AutoModSubscriber"] = 3750485606UL,
@@ -129,7 +130,29 @@ internal static class WorkshopBridge
             ["MpLib"] = 3792205243UL,
             ["JmcModLib"] = 3747526103UL,
             ["EnchantLib"] = 3827534573UL,
-            ["ModConfig"] = 3747557003UL
+            ["ModConfig"] = 3747557003UL,
+
+            // ── 常见内容 mod（被皮肤/美化包引为前置）──
+            // ID 由工坊搜索页反查 + 页面标题/内容核对确认
+            ["Amagichan"] = 3747858868UL,
+            ["CiaoMin"] = 3841247964UL,
+            ["DeepSeekWhale"] = 3844373727UL,
+            ["JanusSpire2"] = 3807028911UL,
+            ["Kokoro"] = 3748492598UL,
+            ["Luluka"] = 3827078973UL,
+            ["MaidenSuccubus"] = 3747626678UL,
+            ["Ovelle"] = 3808712265UL,
+            ["Remilia"] = 3792844198UL,
+            ["SaibaMomoi"] = 3747543392UL,
+            ["SmilingProfessor"] = 3840652043UL,
+            ["StS2Aris"] = 3768482939UL,
+            ["Sts2ModTranslator"] = 3752522987UL,
+            ["TashkentSpire2"] = 3747818292UL,
+            ["Unicorn"] = 3790319306UL,
+            ["lihuowang2"] = 3762423517UL
+
+            // 说明：SiChar 经搜索核对未找到匹配项（首条结果实为 The Miner），
+            // 暂不加入，界面会给出手动搜索链接。
         };
 
     public static bool TryGetFileId(string manifestId, out ulong fileId)
@@ -163,8 +186,166 @@ internal static class WorkshopBridge
         }
 
         // 兜底：直接扫描已订阅工坊目录的 manifest，不依赖任何第三方 mod
-        return TryScanWorkshopDirectory(manifestId, out fileId);
+        if (TryScanWorkshopDirectory(manifestId, out fileId))
+        {
+            return true;
+        }
+
+        // 最后一层：后台网络搜索已解析出的结果（见 StartBackgroundIdResolution）
+        if (SearchResolvedIds.TryGetValue(manifestId, out var searched) && searched != 0)
+        {
+            fileId = searched;
+            return true;
+        }
+
+        return false;
     }
+
+    // ─────────────────────────────────────────────────────────────
+    // 网络兜底：按 mod id 搜索 Steam 工坊，解析出项目 ID
+    //
+    // 不使用 Steamworks 的 UGC 异步查询，因为它依赖游戏每帧调用
+    // SteamAPI.RunCallbacks()，该行为无法保证；改用直接抓搜索页，
+    // 请求-响应语义明确，失败也只是回退到手动搜索链接。
+    //
+    // 只在后台预解析，扫描本身保持同步不阻塞 UI。
+    // 命中要求"标题包含 mod id"（忽略大小写），宁可漏判也不误判——
+    // 订阅错误的 mod 比没有链接更糟。
+    // ─────────────────────────────────────────────────────────────
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, ulong> SearchResolvedIds =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> SearchFailedIds =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly System.Net.Http.HttpClient Http = CreateHttpClient();
+
+    private static System.Net.Http.HttpClient CreateHttpClient()
+    {
+        var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(8) };
+        // Steam 会对无 UA 的请求返回不同页面结构
+        client.DefaultRequestHeaders.TryAddWithoutValidation(
+            "User-Agent",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36");
+        return client;
+    }
+
+    /// <summary>对一批未映射的 mod id 并发做一次后台搜索解析（不阻塞调用方）。</summary>
+    public static void StartBackgroundIdResolution(IEnumerable<string> manifestIds)
+    {
+        var targets = manifestIds
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Where(id => !KnownWorkshopIds.ContainsKey(id))
+            .Where(id => !SearchResolvedIds.ContainsKey(id))
+            .Where(id => !SearchFailedIds.ContainsKey(id))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (targets.Count == 0)
+        {
+            return;
+        }
+
+        PluginLog.Info($"开始后台解析 {targets.Count} 个未映射 mod 的工坊 ID");
+        _ = Task.Run(async () =>
+        {
+            using var gate = new SemaphoreSlim(3); // 限制并发，避免触发 Steam 限流
+            var tasks = targets.Select(async id =>
+            {
+                await gate.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    await ResolveOneAsync(id).ConfigureAwait(false);
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            });
+
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+            PluginLog.Info(
+                $"后台解析完成：成功 {SearchResolvedIds.Count} 项，失败 {SearchFailedIds.Count} 项");
+        });
+    }
+
+    private static async Task ResolveOneAsync(string manifestId)
+    {
+        try
+        {
+            var url = "https://steamcommunity.com/workshop/browse/" +
+                      $"?appid=2868840&searchtext={Uri.EscapeDataString(manifestId)}" +
+                      "&browsesort=textsearch&section=readytouseitems";
+
+            var html = await Http.GetStringAsync(url).ConfigureAwait(false);
+
+            // 取前若干个候选：id + 标题
+            var matches = System.Text.RegularExpressions.Regex.Matches(
+                html,
+                @"filedetails/\?id=(\d+)""[^>]*>([^<]{2,160})");
+
+            foreach (System.Text.RegularExpressions.Match m in matches)
+            {
+                if (!ulong.TryParse(m.Groups[1].Value, out var fileId) || fileId == 0)
+                {
+                    continue;
+                }
+
+                var title = m.Groups[2].Value.Trim();
+                if (TitleMatchesManifestId(title, manifestId))
+                {
+                    SearchResolvedIds[manifestId] = fileId;
+                    PluginLog.Info($"搜索解析成功：{manifestId} → {fileId}（{title}）");
+                    return;
+                }
+            }
+
+            SearchFailedIds[manifestId] = 1;
+            PluginLog.Info($"搜索解析未命中（标题不匹配）：{manifestId}");
+        }
+        catch (Exception ex)
+        {
+            SearchFailedIds[manifestId] = 1;
+            PluginLog.Warn($"搜索解析失败 {manifestId}：{ex.GetBaseException().Message}");
+        }
+    }
+
+    /// <summary>
+    /// 标题与 mod id 的匹配判定。要求较严：
+    /// 标题需包含完整 mod id，或去掉常见前缀（StS2/STS2/Sts2）后的核心词。
+    /// </summary>
+    private static bool TitleMatchesManifestId(string title, string manifestId)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return false;
+        }
+
+        if (title.Contains(manifestId, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        foreach (var prefix in new[] { "StS2", "STS2", "Sts2" })
+        {
+            if (manifestId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                var core = manifestId.Substring(prefix.Length).Trim();
+                if (core.Length >= 3 && title.Contains(core, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>某 id 的后台解析状态，供 UI 提示使用。</summary>
+    public static string DescribeResolution(string manifestId) =>
+        SearchResolvedIds.ContainsKey(manifestId) ? "已解析"
+        : SearchFailedIds.ContainsKey(manifestId) ? "搜索未命中"
+        : "解析中";
 
     // 工坊 mod 的清单文件名千差万别（lifemastermod.json / AllCharacterSig.json / mod_manifest.json 等），
     // 不能按固定文件名找。改为扫描项目录及其一级子目录下所有 json，读其 id 字段。
